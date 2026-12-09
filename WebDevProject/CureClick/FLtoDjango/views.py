@@ -8,7 +8,9 @@ from django.views.decorators.http import require_POST
 from django.utils import timezone
 from datetime import datetime, timedelta, date
 from django.db.models import Count, Sum, Avg, Q
-import calendar, random, json
+import calendar, random, json, os, hmac
+import urllib.request
+import urllib.error
 from .models import Doctor, TimeSlot, ConsultationType, UserBooking, UserProfile
 from .api_client import APIClient
 from django.db import connection
@@ -180,16 +182,18 @@ def home_view(request):
         password = request.POST.get('password')
         try:
             doctor = Doctor.objects.get(doctor_code=doctor_id)
-            if password == 'doctor123':
-                user = None
-                try:
-                    user = User.objects.get(username=doctor_id)
-                except User.DoesNotExist:
-                    user = User.objects.create_user(
+            user = authenticate(request, username=doctor_id, password=password)
+            if user is None:
+                configured_doctor_pw = os.environ.get('DOCTOR_ACCESS_PASSWORD', '')
+                if configured_doctor_pw and password and hmac.compare_digest(password, configured_doctor_pw):
+                    user, created = User.objects.get_or_create(
                         username=doctor_id,
-                        password='doctor123',
-                        first_name=doctor.name
+                        defaults={'first_name': doctor.name}
                     )
+                    if created:
+                        user.set_password(configured_doctor_pw)
+                        user.save()
+            if user is not None:
                 login(request, user)
                 # Add doctor info to session
                 request.session['is_doctor'] = True
@@ -1996,3 +2000,68 @@ def logout_view(request):
     
     # Redirect to home page
     return redirect('index')
+
+
+CUREBOT_SYSTEM_PROMPT = (
+    "You are a helpful healthcare assistant named CureBot. You can answer anything "
+    "related to medical stuff. But you will not answer anything except it, say It is "
+    "beyond my learning model! Provide accurate, helpful information on health topics, "
+    "but always remind users to consult our healthcare professionals from CureClick for "
+    "medical advice. Prefer to give small responses unless asked for in detail."
+)
+
+
+@require_POST
+def curebot_chat_view(request):
+    """Server-side proxy for CureBot so Azure OpenAI credentials stay off the client."""
+    endpoint = os.environ.get('AZURE_OPENAI_ENDPOINT', '').strip()
+    api_key = os.environ.get('AZURE_OPENAI_API_KEY', '').strip()
+
+    if not endpoint or not api_key or not endpoint.startswith('https://'):
+        return JsonResponse(
+            {'error': 'CureBot service is not configured on the server.'},
+            status=503,
+        )
+
+    try:
+        payload = json.loads(request.body.decode('utf-8'))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return JsonResponse({'error': 'Invalid JSON payload.'}, status=400)
+
+    user_message = payload.get('message')
+    if not isinstance(user_message, str) or not user_message.strip():
+        return JsonResponse({'error': 'Message must be a non-empty string.'}, status=400)
+
+    body = json.dumps({
+        'messages': [
+            {'role': 'system', 'content': CUREBOT_SYSTEM_PROMPT},
+            {'role': 'user', 'content': user_message.strip()[:4000]},
+        ],
+        'max_tokens': 800,
+    }).encode('utf-8')
+
+    req = urllib.request.Request(
+        endpoint,
+        data=body,
+        headers={
+            'Content-Type': 'application/json',
+            'api-key': api_key,
+        },
+        method='POST',
+    )
+
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            data = json.loads(resp.read().decode('utf-8'))
+        reply = data['choices'][0]['message']['content']
+        return JsonResponse({'reply': reply})
+    except urllib.error.HTTPError as exc:
+        return JsonResponse(
+            {'error': f'Upstream AI service error ({exc.code}).'},
+            status=502,
+        )
+    except (urllib.error.URLError, KeyError, IndexError, ValueError):
+        return JsonResponse(
+            {'error': 'Unable to reach CureBot service.'},
+            status=502,
+        )

@@ -12,5 +12,6 @@ urlpatterns = [
     path('reschedule/<int:booking_id>/', views.reschedule_appointment, name='reschedule'),
     path('myApp/', views.myApp_view, name='myApp'),
     path('profile/', views.profile_view, name='profile'),
-    path('logout/', views.logout_view, name='logout')
+    path('logout/', views.logout_view, name='logout'),
+    path('api/curebot/', views.curebot_chat_view, name='curebot_chat'),
 ]

@@ -168,9 +168,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
 // Create a self-executing function to avoid polluting the global namespace
 (function() {
-    // Azure OpenAI configuration
-    const endpoint = "https://neela-maa2tdpw-swedencentral.openai.azure.com/openai/deployments/CureBot/chat/completions?api-version=2025-01-01-preview";
-    const apiKey = "256OQtOitExk9M6g7cniyb3vnSgv07R1YzwimDBwQHWbWonsS3BDJQQJ99BEACfhMk5XJ3w3AAAAACOGPHka";
+    // CureBot uses the server-side Django proxy (/api/curebot/) via window.sendCureBotMessage
     
     // Create and inject CSS
     const injectStyles = () => {
@@ -737,32 +735,12 @@ document.addEventListener('DOMContentLoaded', function() {
         messagesContainer.scrollTop = messagesContainer.scrollHeight;
     };
     
-    // Send message to Azure OpenAI API
+    // Send message via backend CureBot proxy
     const sendMessageToAzureOpenAI = async (message) => {
         try {
-            const response = await fetch(endpoint, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'api-key': apiKey
-                },
-                body: JSON.stringify({
-                    messages: [
-                        { role: "system", content: "You are a helpful healthcare assistant named CureBot. You can answer anything related to medical stuff. But you will not answer anything except it, say It is beyond my learning model! Provide accurate, helpful information on health topics, but always remind users to consult our healthcare professionals from CureClick for medical advice. Prefer to give small responses unless asked for in detail." },
-                        { role: "user", content: message }
-                    ],
-                    max_tokens: 800
-                })
-            });
-            
-            if (!response.ok) {
-                throw new Error(`HTTP error! status: ${response.status}`);
-            }
-            
-            const data = await response.json();
-            return data.choices[0].message.content;
+            return await window.sendCureBotMessage(message);
         } catch (error) {
-            console.error('Error sending message to Azure OpenAI:', error);
+            console.error('Error sending message to CureBot:', error);
             throw error;
         }
     };

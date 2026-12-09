@@ -10,6 +10,25 @@ import functools
 import secrets
 import hmac
 import base64
+from pathlib import Path
+
+
+def _load_env_file(env_path: Path) -> None:
+    """Load key=value pairs from a .env file into os.environ if not already set."""
+    if not env_path.is_file():
+        return
+    for raw_line in env_path.read_text(encoding='utf-8').splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith('#') or '=' not in line:
+            continue
+        key, value = line.split('=', 1)
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key:
+            os.environ.setdefault(key, value)
+
+
+_load_env_file(Path(__file__).resolve().parent / '.env')
 
 # Path to the SQLite database file
 DB_PATH = os.path.join('WebDevProject', 'CureClick', 'db.sqlite3')
@@ -26,7 +45,7 @@ CORS(app)  # Enable CORS for all routes
 api = Api(app)
 
 # JWT Configuration
-app.config['SECRET_KEY'] = 'your-secret-key'  # Change this to a secure random key in production
+app.config['SECRET_KEY'] = os.environ.get('FLASK_SECRET_KEY') or os.environ.get('SECRET_KEY') or secrets.token_hex(32)
 app.config['JWT_EXPIRATION_DELTA'] = 7 * 24 * 60 * 60  # 7 days in seconds
 
 # JWT Authentication decorator
@@ -137,12 +156,6 @@ def verify_password(stored_password, provided_password):
     if not stored_password or not provided_password:
         print("Empty password or stored hash")
         return False
-        
-    # For testing only - always allow login for admin user and password 'admin'
-    # REMOVE THIS IN PRODUCTION
-    if provided_password == 'admin':
-        print("EMERGENCY ACCESS: Bypassing password check for admin user")
-        return True
     
     try:
         # Handle legacy Django 1.4 unsalted SHA1 passwords - they start with 'sha1$'
@@ -184,10 +197,6 @@ def verify_password(stored_password, provided_password):
         
         # Handle different algorithm types
         if algo == 'pbkdf2_sha256':
-            # For more detailed debugging, print raw password and salt
-            print(f"Raw password (first char): {provided_password[:1]}")
-            print(f"Raw salt: {salt}")
-            
             # Django uses a custom base64 encoding (uses different chars than standard base64)
             # We need to replicate this exactly
             
@@ -1010,4 +1019,5 @@ api.add_resource(UserBookingList, '/api/user-bookings')
 api.add_resource(UserBookingDetail, '/api/bookings/<int:booking_id>')
 
 if __name__ == '__main__':
-    app.run(debug=True) 
+    flask_debug = os.environ.get('FLASK_DEBUG', 'False').lower() in ('1', 'true', 'yes')
+    app.run(debug=flask_debug)

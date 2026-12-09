@@ -65,10 +65,13 @@ CureClick is a comprehensive healthcare platform that combines an online pharmac
    ```
 
 4. Set up environment variables:
-   Create a `.env` file in the root directory with the following variables:
+   Copy `.env.example` to `.env` in the root directory and fill in your own values (never commit `.env` or real API keys):
    ```
-   SECRET_KEY=your_secret_key
-   DEBUG=True
+   DJANGO_SECRET_KEY=your_django_secret_key
+   DJANGO_DEBUG=True
+   FLASK_SECRET_KEY=your_flask_secret_key
+   AZURE_OPENAI_ENDPOINT=https://your-resource.openai.azure.com/openai/deployments/CureBot/chat/completions?api-version=2025-01-01-preview
+   AZURE_OPENAI_API_KEY=your_azure_openai_api_key
    ```
 
 5. Run migrations:

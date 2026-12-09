@@ -4,6 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token }}">
     <title>{% block title %} CureClick {% endblock %}</title>
     <link rel="icon" href="{% static 'images/logo3.png' %}" type="image/png">
      <link rel="stylesheet" href="{% static 'css/base.css' %}">
@@ -168,6 +169,7 @@
         </div>
     </footer>
 
+    <script src="{% static 'js/curebot_client.js' %}"></script>
     {% block scripts %}
     <script src="https://unpkg.com/scrollreveal"></script>
 <script src="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.js"></script>
