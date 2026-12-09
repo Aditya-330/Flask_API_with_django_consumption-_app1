@@ -24,33 +24,15 @@ def api_login_required(view_func):
     return wrapper
 
 
-def debug_user_in_db(username):
-    """Check if user exists in the database using raw SQL query"""
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT id, username, email, password FROM auth_user WHERE username = %s", [username])
-        row = cursor.fetchone()
-        if row:
-            return f"User found: ID={row[0]}, username={row[1]}, email={row[2]}, password_hash={row[3][:20]}..."
-        return "User not found in database"
-
 def login_view(request):
     if request.method == 'POST':
         username = request.POST.get('username')
         password = request.POST.get('password')
-        
-        print(f"Username: {username}")
-        
-        print(debug_user_in_db(username))
-        
+
         api_client = APIClient()
         response_data, status_code = api_client.login(username, password)
-        
-        print(f"API login response status: {status_code}")
-        
+
         if status_code == 200:
-            print(f"API login successful for user: {username}")
-            print(f"API token: {response_data.get('token')[:20]}...")
-            
             request.session['api_token'] = response_data.get('token')
             request.session['user_id'] = response_data.get('id')
             
@@ -98,25 +80,15 @@ def register_view(request):
         password = request.POST.get('password')
         cpassword = request.POST.get('cpassword')
         full_name = request.POST.get('full_name', '')
-        
-        print(f"\n==== REGISTRATION ATTEMPT ====")
-        print(f"Username: {username}")
-        print(f"Email: {email}")
-        
-        print(debug_user_in_db(username))
-        
+
         if password != cpassword:
             messages.error(request, 'Passwords do not match')
             return render(request, 'login.html', {'active_form': 'register'})
-        
+
         api_client = APIClient()
         response_data, status_code = api_client.signup(username, email, password, full_name)
-        
-        print(f"API RESPONSE: status={status_code}")
+
         if status_code == 201:
-            print(f"API registration successful for {username}")
-            
-            print(f"After API call: {debug_user_in_db(username)}")
             
             with connection.cursor() as cursor:
                 cursor.execute("SELECT COUNT(*) FROM auth_user WHERE username = %s", [username])
@@ -764,16 +736,6 @@ def book_view(request):
                 'service_name': "Select a service"
             })
         
-        # Debug the extracted values
-        print(f"Extracted values:")
-        print(f"  full_name: {full_name}")
-        print(f"  phone_number: {phone_number}")
-        print(f"  email: {email}")
-        print(f"  age: {age} (from {age_str})")
-        print(f"  gender: {gender}")
-        print(f"  city: {city}")
-        print(f"  service_id: {service_id}")
-        
         # Store in session
         request.session['patient_details'] = {
             'full_name': full_name,
@@ -784,12 +746,9 @@ def book_view(request):
             'city': city,
             'service_id': service_id  # Store service_id in patient_details
         }
-        
-        # Debug what's stored in session
-        print(f"Stored in session: {request.session['patient_details']}")
-        
-        # Redirect to confirm view with needed parameters
-        return redirect(f"/confirm/?service_id={service_id}&city={city}")
+
+        # Redirect to confirm view (details are stored in session)
+        return redirect('confirm')
 
     # Prepare pre-filled data for service name if in reschedule mode
     service_name = "Select a service"
@@ -869,7 +828,7 @@ def confirm_view(request):
     
     # Handle initial GET request or form reload - this should be processed first
     service_id = request.GET.get("service_id") or request.POST.get("service_id")
-    user_city = request.GET.get("city") or request.POST.get("city", "")  # Provide default empty string
+    user_city = request.GET.get("city") or request.POST.get("city", "") or patient_details.get("city", "")
     full_name = request.POST.get("full_name", "")
     
     # CASCADING FALLBACKS FOR SERVICE_ID:
@@ -1064,12 +1023,7 @@ def confirm_view(request):
     # Now handle POST requests
     if request.method == "POST":
         form_action = request.POST.get("form_action")
-        print("=" * 50)
-        print(f"POST request received in confirm_view")
-        print(f"form_action: {form_action}")
-        print(f"All POST fields: {list(request.POST.keys())}")
-        print(f"POST data: {request.POST}")
-        print("=" * 50)
+        print(f"POST request received in confirm_view, form_action={form_action}")
         
         # Defensive check: If form_action is missing but required booking fields are present,
         # default to final_confirm_booking
@@ -1297,12 +1251,6 @@ def confirm_view(request):
             gender = request.POST.get("gender", "Male")
             age_str = request.POST.get("age", "19")
             
-            # Debug information
-            print(f"Final confirm data: {full_name}, {service_id}, {doctor_id}, {selected_date}, {selected_time}")
-            print(f"Gender from form: {gender}")
-            print(f"Age from form: {age_str}")
-            print(f"Patient details from session: {patient_details}")
-            
             try:
                 # Ensure age is an integer
                 try:
@@ -1397,11 +1345,6 @@ def confirm_view(request):
                         'gender': gender,
                         'phone_number': patient_details.get('phone_number', '')
                     }
-                    
-                    # Debug booking data
-                    print("\nFINAL VALUES FOR BOOKING:")
-                    for key, value in booking_data.items():
-                        print(f"  {key}: {value}")
                     
                     # Create booking through API
                     # Make sure we're not passing user_id twice, which causes the backend error
@@ -1520,11 +1463,6 @@ def confirm_view(request):
                             except:
                                 booking['consultation_type'] = {'name': 'Consultation'}
                     
-                    # Debug the final booking object
-                    print("Final booking object for template:")
-                    for key, value in booking.items():
-                        print(f"  {key}: {value}")
-                    
                     context = {
                         "success": True,
                         "booking": booking,
@@ -1583,19 +1521,14 @@ def myApp_view(request):
     
     # Handle POST requests for cancellation
     if request.method == 'POST':
-        print(f"POST received in myApp_view: {request.POST}")
-        
         # Check if cancel_booking is in the request
         if 'cancel_booking' in request.POST:
             booking_id = request.POST.get('booking_id')
-            print(f"Attempting to cancel booking with ID: {booking_id}")
             try:
                 # Try using API to cancel booking if we have a token
                 if api_token:
-                    print(f"Using API to cancel booking with token: {api_token[:10]}...")
                     # Make API call to update booking status to 'cancelled' - uses DELETE method
                     response_data, status_code = api_client.cancel_booking(booking_id)
-                    print(f"API response: status={status_code}, data={response_data}")
                     
                     if status_code == 200:
                         messages.success(request, "Your appointment has been cancelled successfully.")
@@ -1637,14 +1570,6 @@ def myApp_view(request):
                 # Filter out cancelled appointments from API response
                 bookings = [booking for booking in response_data if booking.get('status') != 'cancelled']
                 upcoming_count = len(bookings)
-                
-                # Debug raw API response
-                print("\n=== RAW API RESPONSE ===")
-                for i, booking in enumerate(bookings[:2]):  # Print first 2 bookings for debugging
-                    print(f"Booking {i+1} data:")
-                    for key, value in booking.items():
-                        print(f"  {key}: {value}")
-                    print("-" * 30)
             else:
                 # Fallback to Django if API returns error
                 today = date.today()
@@ -1677,11 +1602,6 @@ def myApp_view(request):
     # Process bookings to match the format expected in the template
     appointments = []
     for booking in bookings:
-        # Debug info to see what's stored in the booking
-        print(f"Booking {booking.get('id', 'unknown')} details:")
-        for key, value in booking.items():
-            print(f"  {key}: {value}")
-        
         # Check if this booking is currently being rescheduled
         is_being_rescheduled = (reschedule_data and 
                               'booking_id' in reschedule_data and 
@@ -1798,15 +1718,6 @@ def myApp_view(request):
             'is_being_rescheduled': is_being_rescheduled,
         }
         
-        # Debug output for appointment
-        print(f"\n=== APPOINTMENT {appointment['id']} ===")
-        print(f"Doctor name: {appointment['doctor']['name']}")
-        print(f"Doctor clinic: {appointment['doctor']['clinic']}")
-        print(f"Doctor city: {appointment['doctor']['city']}")
-        print(f"Doctor specialty: {appointment['doctor']['specialty']}")
-        print(f"Patient city: {appointment['patient']['city']}")
-        print("=" * 40)
-        
         appointments.append(appointment)
    
     context = {
@@ -1841,7 +1752,6 @@ def reschedule_appointment(request, booking_id):
             response_data, status_code = api_client.get_booking(booking_id)
             if status_code == 200:
                 booking_details = response_data
-                print(f"Got booking details from API: {booking_details}")
         except Exception as e:
             print(f"API error getting booking details: {e}")
             pass
@@ -1860,7 +1770,6 @@ def reschedule_appointment(request, booking_id):
                 'doctor_id': booking.doctor.id,
                 'service_id': booking.consultation_type.id,
             }
-            print(f"Got booking details from Django model: {booking_details}")
         except Exception as e:
             print(f"Django error getting booking details: {e}")
             messages.error(request, "Unable to find booking to reschedule")
@@ -1886,8 +1795,6 @@ def reschedule_appointment(request, booking_id):
                     booking_details['service_id'] = consultation_type.id
         except Exception as e:
             print(f"Error finding service_id: {e}")
-    
-    print(f"Final booking details before storing in session: {booking_details}")
     
     # Store booking data in session to pre-fill the forms
     request.session['reschedule_booking'] = {

@@ -105,102 +105,51 @@ def make_password(password):
     Django password format: algorithm$iterations$salt$hash
     """
     if not password:
-        print("Warning: Attempted to hash an empty password")
         return None
-        
+
     try:
-        
-        salt = secrets.token_hex(8)  
+        salt = secrets.token_hex(8)
         iterations = 320000
-        
-        print(f"Creating password hash with salt: {salt}, iterations: {iterations}")
-        
+
         # Hash password using PBKDF2
         hash_result = hashlib.pbkdf2_hmac(
-            'sha256', 
-            password.encode('utf-8'), 
-            salt.encode('utf-8'), 
+            'sha256',
+            password.encode('utf-8'),
+            salt.encode('utf-8'),
             iterations,
-            dklen=32  
+            dklen=32
         ).hex()
-        
+
         algo = "pbkdf2_sha256"
-        formatted_password = f"{algo}${iterations}${salt}${hash_result}"
-        
-        print(f"Created password hash: {formatted_password[:30]}...")
-        
-        verification = verify_password(formatted_password, password)
-        print(f"Verification check of new password: {verification}")
-        
-        return formatted_password
+        return f"{algo}${iterations}${salt}${hash_result}"
     except Exception as e:
-        print(f"Error in make_password: {str(e)}")
         raise Exception(f"Password hashing failed: {str(e)}")
+
 
 def verify_password(stored_password, provided_password):
     """
-    Verify a password against a Django-style hashed password.
-    
+    Verify a password against a Django-style PBKDF2 hashed password.
+
     Django password format: algorithm$iterations$salt$hash
-    
+
     Returns:
         bool: True if password matches, False otherwise
     """
-    # Import required modules
-    import hashlib
-    import binascii
-    import base64
-    
-    print(f"Starting password verification for user with stored hash: {stored_password[:30]}...")
-    
     if not stored_password or not provided_password:
-        print("Empty password or stored hash")
         return False
-    
+
     try:
-        # Handle legacy Django 1.4 unsalted SHA1 passwords - they start with 'sha1$'
-        if stored_password.startswith('sha1$'):
-            print("Detected legacy SHA1 password format")
-            # Extract the SHA1 hash part (after 'sha1$')
-            stored_hash = stored_password.split('$', 1)[1]
-            # Generate SHA1 hash
-            generated_hash = hashlib.sha1(provided_password.encode('utf-8')).hexdigest()
-            result = generated_hash == stored_hash
-            print(f"SHA1 password match result: {result}")
-            return result
-            
-        # Handle legacy Django MD5 passwords - they start with 'md5$'
-        if stored_password.startswith('md5$'):
-            print("Detected legacy MD5 password format")
-            # Extract the MD5 hash part (after 'md5$')
-            stored_hash = stored_password.split('$', 1)[1]
-            # Generate MD5 hash
-            generated_hash = hashlib.md5(provided_password.encode('utf-8')).hexdigest()
-            result = generated_hash == stored_hash
-            print(f"MD5 password match result: {result}")
-            return result
-            
         # Django PBKDF2 password format: algorithm$iterations$salt$hash
         parts = stored_password.split('$')
         if len(parts) < 4:
-            print(f"Invalid password format, got {len(parts)} parts: {stored_password[:20]}")
-            # Do not allow plaintext comparison for security
             return False
-        
+
         algo = parts[0]
         iterations = int(parts[1])
         salt = parts[2]
         stored_hash = parts[3]
-        
-        print(f"Algorithm: {algo}, Iterations: {iterations}")
-        print(f"Salt: {salt}, Stored hash length: {len(stored_hash)}")
-        
-        # Handle different algorithm types
+
         if algo == 'pbkdf2_sha256':
-            # Django uses a custom base64 encoding (uses different chars than standard base64)
-            # We need to replicate this exactly
-            
-            # First, generate the hash using PBKDF2
             dk = hashlib.pbkdf2_hmac(
                 'sha256',
                 provided_password.encode('utf-8'),
@@ -208,36 +157,17 @@ def verify_password(stored_password, provided_password):
                 iterations,
                 dklen=32  # Django uses 32 bytes for PBKDF2
             )
-            
+
             b64_encoded = base64.b64encode(dk).decode('ascii')
             b64_encoded = b64_encoded.replace('+', '.')
             django_encoded = b64_encoded.rstrip('=')
-            
-            # For detailed debugging
-            print(f"Generated hash (Django format): {django_encoded}")
-            print(f"Stored hash:                    {stored_hash}")
-            print(f"Lengths - Generated: {len(django_encoded)}, Stored: {len(stored_hash)}")
-            
-
             cleaned_stored_hash = stored_hash.rstrip('=')
-            
-            print(f"Cleaned stored hash:            {cleaned_stored_hash}")
-            print(f"Cleaned stored hash length:     {len(cleaned_stored_hash)}")
-            
-            # Compare both original and cleaned stored hash
-            result = (django_encoded == stored_hash) or (django_encoded == cleaned_stored_hash)
-            
-            print(f"Final match result: {result}")
-            
-            return result
+
+            return hmac.compare_digest(django_encoded, stored_hash) or hmac.compare_digest(django_encoded, cleaned_stored_hash)
         else:
-            print(f"Unsupported algorithm: {algo}")
-            # Do not allow login for unsupported algorithms
             return False
-    
-    except Exception as e:
-        print(f"Error verifying password: {str(e)}")
-        # Do not allow authentication when exceptions occur
+
+    except Exception:
         return False
 
 # Health check endpoint
@@ -280,15 +210,8 @@ class SignupResource(Resource):
             # Create user in auth_user table
             now = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
             
-            # Print password before hashing for debugging
-            print(f"Creating user with username: {username}, email: {email}")
-            print(f"Hashing password for new user...")
-            
             # Create hashed password
             hashed_password = make_password(password)
-            
-            # Debug the hashed password
-            print(f"Generated password hash: {hashed_password[:30]}...")
             
             cursor = conn.cursor()
             cursor.execute('''
@@ -344,7 +267,6 @@ class LoginResource(Resource):
             
             # Validate required fields
             if not username or not password:
-                print(f"Missing required fields. Username: {bool(username)}, Password: {bool(password)}")
                 return {'error': 'Username and password are required'}, 400
             
             # Get user from database with detailed error handling
@@ -386,10 +308,7 @@ class LoginResource(Resource):
                 'token': token,
                 'message': 'Login successful'
             }
-            
-            # Log the full response data for debugging
-            print(f"Login response: {user_data}")
-            
+
             conn.close()
             return user_data
             

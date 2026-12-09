@@ -485,102 +485,138 @@ function initializeQueueButtons() {
     // View patient buttons already handled in main script
 }
 
+// Helper to create an element with optional className and text
+function createEl(tag, className, text) {
+    const el = document.createElement(tag);
+    if (className) {
+        el.className = className;
+    }
+    if (text !== undefined && text !== null) {
+        el.textContent = String(text);
+    }
+    return el;
+}
+
 // Patient info modal
 function openPatientInfoModal(patientId) {
+    const modalBody = document.getElementById('patient-info-body');
     // Show loading state
     document.getElementById('patient-info-modal').style.display = 'flex';
-    document.getElementById('patient-info-body').innerHTML = 
-        `<p>Loading patient information...</p>`;
-    
+    modalBody.replaceChildren(createEl('p', '', 'Loading patient information...'));
+
     try {
         // Get the appointments data from the hidden div
         const appointmentsDataElement = document.getElementById('appointments-data');
         if (!appointmentsDataElement) {
             throw new Error('Appointments data element not found');
         }
-        
+
         const appointmentsData = JSON.parse(appointmentsDataElement.getAttribute('data-appointments') || '[]');
         console.log('Loaded appointments data:', appointmentsData);
-        
+
         // Find the appointment with the matching ID
         const booking = appointmentsData.find(booking => booking.id == patientId);
-        
+
         if (!booking) {
             throw new Error(`Booking with ID ${patientId} not found`);
         }
-        
+
         console.log('Found booking data:', booking);
-        
+
         // Render the booking details
         renderPatientDetails(booking);
     } catch (error) {
         console.error('Error loading booking details:', error);
-        document.getElementById('patient-info-body').innerHTML = 
-            `<div class="error-message">
-                <p><i class="ri-error-warning-line"></i> Error loading patient details</p>
-                <p>${error.message}</p>
-            </div>`;
+        const errorBox = createEl('div', 'error-message');
+        const heading = createEl('p');
+        heading.appendChild(createEl('i', 'ri-error-warning-line'));
+        heading.appendChild(document.createTextNode(' Error loading patient details'));
+        errorBox.appendChild(heading);
+        errorBox.appendChild(createEl('p', '', error.message));
+        modalBody.replaceChildren(errorBox);
     }
 }
 
-// Render patient details in the modal
+// Render patient details in the modal safely via DOM nodes
 function renderPatientDetails(booking) {
-    // Format date and time for display
+    const modalBody = document.getElementById('patient-info-body');
     const appointmentTime = booking.time || '00:00';
-    
-    // Patient modal content
-    document.getElementById('patient-info-body').innerHTML = `
-        <div class="patient-profile-header">
-            <div class="patient-avatar"><i class="ri-user-3-fill"></i></div>
-            <div class="patient-basic-info">
-                <h3>${booking.patient_name || 'Unknown Patient'}</h3>
-                <p>Booking #${booking.id}</p>
-            </div>
-        </div>
-        <div class="patient-details">
-            <div class="detail-group">
-                <h4>Appointment Details</h4>
-                <p><i class="ri-calendar-event-line"></i> <strong>Scheduled Time:</strong> ${appointmentTime}</p>
-                <p><i class="ri-service-line"></i> <strong>Service:</strong> ${booking.type || 'General Consultation'}</p>
-                <p><i class="ri-checkbox-circle-line"></i> <strong>Status:</strong> <span class="status-badge ${booking.status}">${booking.status || 'pending'}</span></p>
-            </div>
-            
-            <div class="detail-group">
-                <h4>Actions Available</h4>
-                <div class="action-buttons" style="margin-top: 10px;">
-                    ${booking.status === 'confirmed' ? 
-                        `<form method="post" style="display: inline-block; margin-right: 10px;">
-                            <input type="hidden" name="csrfmiddlewaretoken" value="${document.querySelector('[name=csrfmiddlewaretoken]').value}">
-                            <input type="hidden" name="booking_id" value="${booking.id}">
-                            <input type="hidden" name="action" value="check_in">
-                            <button type="submit" class="action-btn primary">Check In Patient</button>
-                        </form>` : 
-                        booking.status === 'pending' ?
-                        `<form method="post" style="display: inline-block; margin-right: 10px;">
-                            <input type="hidden" name="csrfmiddlewaretoken" value="${document.querySelector('[name=csrfmiddlewaretoken]').value}">
-                            <input type="hidden" name="booking_id" value="${booking.id}">
-                            <input type="hidden" name="action" value="confirm">
-                            <button type="submit" class="action-btn primary">Confirm Appointment</button>
-                        </form>` :
-                        booking.status === 'in_progress' ?
-                        `<form method="post" style="display: inline-block; margin-right: 10px;">
-                            <input type="hidden" name="csrfmiddlewaretoken" value="${document.querySelector('[name=csrfmiddlewaretoken]').value}">
-                            <input type="hidden" name="booking_id" value="${booking.id}">
-                            <input type="hidden" name="action" value="complete">
-                            <button type="submit" class="action-btn primary">Complete Appointment</button>
-                        </form>` :
-                        ''}
-                </div>
-            </div>
-        </div>
-        
-        <button class="close-modal action-btn secondary" style="margin-top: 15px;">Close</button>
-    `;
-    
-    // Setup close button
-    document.querySelector('#patient-info-modal .close-modal').addEventListener('click', function() {
+    const allowedStatuses = new Set(['pending', 'confirmed', 'in_progress', 'completed', 'cancelled']);
+    const safeStatus = allowedStatuses.has(booking.status) ? booking.status : 'pending';
+
+    const header = createEl('div', 'patient-profile-header');
+    const avatar = createEl('div', 'patient-avatar');
+    avatar.appendChild(createEl('i', 'ri-user-3-fill'));
+    const basicInfo = createEl('div', 'patient-basic-info');
+    basicInfo.appendChild(createEl('h3', '', booking.patient_name || 'Unknown Patient'));
+    basicInfo.appendChild(createEl('p', '', `Booking #${booking.id ?? ''}`));
+    header.appendChild(avatar);
+    header.appendChild(basicInfo);
+
+    const details = createEl('div', 'patient-details');
+
+    const apptGroup = createEl('div', 'detail-group');
+    apptGroup.appendChild(createEl('h4', '', 'Appointment Details'));
+
+    const buildDetailRow = (iconClass, label, valueNode) => {
+        const p = createEl('p');
+        p.appendChild(createEl('i', iconClass));
+        p.appendChild(document.createTextNode(' '));
+        p.appendChild(createEl('strong', '', label));
+        p.appendChild(document.createTextNode(' '));
+        p.appendChild(valueNode);
+        return p;
+    };
+
+    apptGroup.appendChild(buildDetailRow('ri-calendar-event-line', 'Scheduled Time:', document.createTextNode(appointmentTime)));
+    apptGroup.appendChild(buildDetailRow('ri-service-line', 'Service:', document.createTextNode(booking.type || 'General Consultation')));
+    apptGroup.appendChild(buildDetailRow('ri-checkbox-circle-line', 'Status:', createEl('span', `status-badge ${safeStatus}`, safeStatus)));
+
+    const actionsGroup = createEl('div', 'detail-group');
+    actionsGroup.appendChild(createEl('h4', '', 'Actions Available'));
+    const actionButtons = createEl('div', 'action-buttons');
+    actionButtons.style.marginTop = '10px';
+
+    const statusActions = {
+        confirmed: { action: 'check_in', label: 'Check In Patient' },
+        pending: { action: 'confirm', label: 'Confirm Appointment' },
+        in_progress: { action: 'complete', label: 'Complete Appointment' },
+    };
+
+    const actionSpec = statusActions[safeStatus];
+    if (actionSpec) {
+        const csrfInputSource = document.querySelector('[name=csrfmiddlewaretoken]');
+        const form = createEl('form');
+        form.method = 'post';
+        form.style.display = 'inline-block';
+        form.style.marginRight = '10px';
+
+        const addHidden = (name, value) => {
+            const input = createEl('input');
+            input.type = 'hidden';
+            input.name = name;
+            input.value = value == null ? '' : String(value);
+            form.appendChild(input);
+        };
+
+        addHidden('csrfmiddlewaretoken', csrfInputSource ? csrfInputSource.value : '');
+        addHidden('booking_id', booking.id);
+        addHidden('action', actionSpec.action);
+        form.appendChild(createEl('button', 'action-btn primary', actionSpec.label)).type = 'submit';
+        actionButtons.appendChild(form);
+    }
+
+    actionsGroup.appendChild(actionButtons);
+    details.appendChild(apptGroup);
+    details.appendChild(actionsGroup);
+
+    const closeBtn = createEl('button', 'close-modal action-btn secondary', 'Close');
+    closeBtn.style.marginTop = '15px';
+    closeBtn.addEventListener('click', function() {
         document.getElementById('patient-info-modal').style.display = 'none';
     });
+
+    modalBody.replaceChildren(header, details, closeBtn);
 }
 
 // Show message modal
